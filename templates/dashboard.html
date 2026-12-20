@@ -1,0 +1,423 @@
+{% extends "base.html" %}
+{% block title %}Dashboard – SpendSense{% endblock %}
+
+{% block content %}
+<!-- ── Page header ──────────────────────────────────────────────────────── -->
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+  <div>
+    <h2 class="page-title mb-0">Dashboard</h2>
+    <p class="text-muted mb-0 small">Your financial cockpit &amp; spending analytics</p>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <!-- Month selector -->
+    <div class="input-group input-group-sm month-picker">
+      <span class="input-group-text bg-white border-end-0"><i class="bi bi-calendar3 text-primary"></i></span>
+      <input type="month" class="form-control border-start-0 ps-1" id="month-picker"
+             value="{{ current_month }}" />
+    </div>
+
+    <!-- Edit budget button -->
+    <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="header-edit-budget-btn"
+            data-bs-toggle="modal" data-bs-target="#editBudgetModal">
+      <i class="bi bi-pencil-square me-1"></i>Edit Budget
+    </button>
+    <a href="/budget" id="header-budget-btn" class="btn btn-sm btn-outline-secondary fw-semibold">
+      <i class="bi bi-wallet2 me-1"></i>Budget Details
+    </a>
+
+    <!-- Reset month button -->
+    <button type="button" class="btn btn-sm btn-outline-danger fw-semibold" id="header-reset-month-btn"
+            data-bs-toggle="modal" data-bs-target="#resetMonthModal" title="Reset this month's budget or expenses">
+      <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Month
+    </button>
+
+    <!-- Add expense button -->
+    <button class="btn btn-primary btn-sm fw-semibold shadow-sm btn-glow px-3"
+            data-bs-toggle="modal" data-bs-target="#expenseModal"
+            id="add-expense-btn">
+      <i class="bi bi-plus-lg me-1"></i>Add Expense
+    </button>
+  </div>
+</div>
+
+<!-- ── Step 1 Gateway: Monthly Budget Setup (Visible if no budget set for this month) ── -->
+<div id="budget-setup-gate" class="setup-gateway-card d-none mb-4 animate-fade-in-up">
+  <div class="setup-content text-center py-4 px-3 px-md-5">
+    <div class="setup-badge mb-3">
+      <span class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle px-3 py-2 fw-semibold">
+        <i class="bi bi-sparkles me-1 text-primary"></i> Step 1: Set Your Monthly Budget
+      </span>
+    </div>
+    
+    <h3 class="setup-title fw-bold mb-2">Welcome to <span class="gradient-text">SpendSense</span></h3>
+    <p class="text-muted setup-subtitle mx-auto mb-4" style="max-width: 580px;">
+      Before unlocking your spending dashboard for <strong id="gate-month-label" class="text-dark">this month</strong>, 
+      let's establish your monthly pocket money/allowance and set a smart spending boundary.
+    </p>
+
+    <div class="card setup-form-card mx-auto shadow-sm text-start" style="max-width: 520px;">
+      <div class="card-body p-4">
+        <div id="gate-error" class="alert alert-danger d-none py-2 px-3 small mb-3"></div>
+
+        <form id="gate-form" novalidate>
+          <!-- Allowance -->
+          <div class="mb-3">
+            <label for="gate-allowance" class="form-label fw-bold small text-uppercase letter-spacing-1">
+              Monthly Allowance (₹) <span class="text-danger">*</span>
+            </label>
+            <div class="input-group input-group-lg">
+              <span class="input-group-text bg-light border-end-0 fw-bold text-muted">₹</span>
+              <input type="number" class="form-control border-start-0 ps-1" id="gate-allowance"
+                     placeholder="e.g. 10000" min="0" step="0.01" required />
+            </div>
+            <!-- Quick chips -->
+            <div class="d-flex flex-wrap gap-2 mt-2">
+              <span class="text-muted small align-self-center me-1">Presets:</span>
+              <button type="button" class="btn btn-xs btn-chip" onclick="setGateAllowance(5000)">₹5k</button>
+              <button type="button" class="btn btn-xs btn-chip" onclick="setGateAllowance(8000)">₹8k</button>
+              <button type="button" class="btn btn-xs btn-chip" onclick="setGateAllowance(10000)">₹10k</button>
+              <button type="button" class="btn btn-xs btn-chip" onclick="setGateAllowance(15000)">₹15k</button>
+              <button type="button" class="btn btn-xs btn-chip" onclick="setGateAllowance(20000)">₹20k</button>
+            </div>
+          </div>
+
+          <!-- Spending Limit -->
+          <div class="mb-3">
+            <label for="gate-limit" class="form-label fw-bold small text-uppercase letter-spacing-1">
+              Monthly Spending Limit (₹) <span class="text-danger">*</span>
+            </label>
+            <div class="input-group input-group-lg">
+              <span class="input-group-text bg-light border-end-0 fw-bold text-muted">₹</span>
+              <input type="number" class="form-control border-start-0 ps-1" id="gate-limit"
+                     placeholder="e.g. 8000" min="0" step="0.01" required />
+            </div>
+            <div class="d-flex justify-content-between align-items-center mt-2">
+              <button type="button" class="btn btn-xs btn-chip text-primary fw-semibold" onclick="setGate80Percent()">
+                <i class="bi bi-magic me-1"></i>Set to 80% of Allowance (Recommended)
+              </button>
+            </div>
+          </div>
+
+          <!-- Live Savings Projection -->
+          <div class="savings-preview-box p-3 rounded-3 mb-4 bg-light-subtle border">
+            <div class="d-flex justify-content-between align-items-center">
+              <div>
+                <small class="text-muted d-block">Projected Monthly Savings</small>
+                <span class="fw-bold fs-5 text-success" id="gate-savings-preview">₹0.00</span>
+              </div>
+              <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                <i class="bi bi-shield-check me-1"></i>Safe Buffer
+              </span>
+            </div>
+          </div>
+
+          <!-- Submit Button -->
+          <button type="submit" class="btn btn-primary btn-lg w-100 fw-bold py-3 shadow-sm btn-glow" id="gate-submit-btn">
+            <span class="btn-text">Save Budget &amp; Enter Dashboard</span>
+            <i class="bi bi-arrow-right-circle-fill ms-2"></i>
+            <span class="spinner-border spinner-border-sm d-none ms-2" id="gate-spinner"></span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Main Dashboard Content (Visible once budget is active) ────────────────── -->
+<div id="dashboard-main-content" class="d-none">
+  <!-- ── Budget alert banner ──────────────────────────────────────────────── -->
+  <div id="budget-alert" class="alert d-none mb-4 animate-scale-in" role="alert"></div>
+
+  <!-- ── Summary cards ────────────────────────────────────────────────────── -->
+  <div class="row g-3 mb-4">
+    <!-- Allowance -->
+    <div class="col-6 col-lg-3">
+      <div class="summary-card">
+        <div class="summary-card-icon icon-blue">
+          <i class="bi bi-cash-coin"></i>
+        </div>
+        <div class="summary-card-body">
+          <div class="d-flex justify-content-between align-items-center">
+            <div class="summary-label">Monthly Allowance</div>
+            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-muted"
+                    data-bs-toggle="modal" data-bs-target="#editBudgetModal" title="Edit Monthly Allowance">
+              <i class="bi bi-pencil-square"></i>
+            </button>
+          </div>
+          <div class="summary-value" id="stat-allowance">₹—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Total spent -->
+    <div class="col-6 col-lg-3">
+      <div class="summary-card">
+        <div class="summary-card-icon icon-red">
+          <i class="bi bi-receipt"></i>
+        </div>
+        <div class="summary-card-body">
+          <div class="summary-label">Total Spent</div>
+          <div class="summary-value" id="stat-total-spent">₹—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Remaining balance -->
+    <div class="col-6 col-lg-3">
+      <div class="summary-card">
+        <div class="summary-card-icon icon-green">
+          <i class="bi bi-piggy-bank"></i>
+        </div>
+        <div class="summary-card-body">
+          <div class="summary-label">Remaining Balance</div>
+          <div class="summary-value" id="stat-remaining">₹—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Budget usage -->
+    <div class="col-6 col-lg-3">
+      <div class="summary-card">
+        <div class="summary-card-icon icon-amber">
+          <i class="bi bi-pie-chart"></i>
+        </div>
+        <div class="summary-card-body">
+          <div class="d-flex justify-content-between align-items-center">
+            <div class="summary-label">Budget Usage</div>
+            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-muted"
+                    data-bs-toggle="modal" data-bs-target="#editBudgetModal" title="Edit Spending Limit">
+              <i class="bi bi-pencil-square"></i>
+            </button>
+          </div>
+          <div class="summary-value" id="stat-utilisation">—%</div>
+          <div class="mt-2">
+            <div class="progress" style="height:6px;">
+              <div class="progress-bar" id="budget-progress-bar"
+                   role="progressbar" style="width:0%"></div>
+            </div>
+            <small class="text-muted d-block mt-1" id="stat-limit" style="font-size: 0.75rem;">Limit: ₹—</small>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Charts row ────────────────────────────────────────────────────────── -->
+  <div class="row g-3 mb-4">
+    <!-- Donut chart – category breakdown -->
+    <div class="col-12 col-lg-5">
+      <div class="card app-card h-100">
+        <div class="card-header bg-white border-0 pt-3 pb-0 d-flex justify-content-between align-items-center">
+          <h6 class="card-title fw-semibold mb-0">Spending by Category</h6>
+          <span class="badge bg-light text-muted fw-normal small">Monthly</span>
+        </div>
+        <div class="card-body d-flex align-items-center justify-content-center" style="min-height: 280px; position: relative;">
+          <div id="donut-empty" class="empty-state d-none">
+            <i class="bi bi-pie-chart-fill"></i>
+            <p class="mb-0">No expenses yet this month.</p>
+          </div>
+          <div id="donut-wrapper" class="w-100" style="position: relative; height: 260px;">
+            <canvas id="donut-chart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bar chart – daily spending -->
+    <div class="col-12 col-lg-7">
+      <div class="card app-card h-100">
+        <div class="card-header bg-white border-0 pt-3 pb-0 d-flex justify-content-between align-items-center">
+          <h6 class="card-title fw-semibold mb-0">Daily Spending</h6>
+          <span class="badge bg-light text-muted fw-normal small">Timeline</span>
+        </div>
+        <div class="card-body d-flex align-items-center justify-content-center" style="min-height: 280px; position: relative;">
+          <div id="bar-empty" class="empty-state d-none">
+            <i class="bi bi-bar-chart-fill"></i>
+            <p class="mb-0">No expenses yet this month.</p>
+          </div>
+          <div id="bar-wrapper" class="w-100" style="position: relative; height: 260px;">
+            <canvas id="bar-chart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Recent transactions ───────────────────────────────────────────────── -->
+  <div class="card app-card">
+    <div class="card-header bg-white border-0 pt-3 pb-0 d-flex justify-content-between align-items-center">
+      <h6 class="card-title fw-semibold mb-0">Recent Transactions</h6>
+      <a href="/transactions" class="btn btn-sm btn-outline-secondary" id="view-all-tx-link">View All</a>
+    </div>
+    <div class="card-body px-0 pb-0">
+      <div id="recent-empty" class="empty-state px-4 d-none">
+        <i class="bi bi-inbox"></i>
+        <p>No transactions recorded this month yet.</p>
+        <button class="btn btn-primary btn-sm"
+                data-bs-toggle="modal" data-bs-target="#expenseModal">
+          Add your first expense
+        </button>
+      </div>
+      <div id="recent-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Edit Budget Modal ────────────────────────────────────────────────── -->
+<div class="modal fade" id="editBudgetModal" tabindex="-1" aria-labelledby="editBudgetModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header border-0 pb-0">
+        <div>
+          <h5 class="modal-title fw-bold" id="editBudgetModalLabel">Update Monthly Budget</h5>
+          <p class="text-muted small mb-0" id="edit-budget-month-label">for this month</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body pt-3">
+        <div id="edit-budget-error" class="alert alert-danger d-none py-2 px-3 small mb-3"></div>
+        <form id="edit-budget-form" novalidate>
+          <!-- Allowance -->
+          <div class="mb-3">
+            <label for="edit-budget-allowance" class="form-label fw-bold small text-uppercase letter-spacing-1">
+              Monthly Allowance (₹) <span class="text-danger">*</span>
+            </label>
+            <div class="input-group input-group-lg">
+              <span class="input-group-text bg-light border-end-0 fw-bold text-muted">₹</span>
+              <input type="number" class="form-control border-start-0 ps-1" id="edit-budget-allowance"
+                     placeholder="e.g. 10000" min="0" step="0.01" required />
+            </div>
+            <!-- Quick chips -->
+            <div class="d-flex flex-wrap gap-2 mt-2">
+              <span class="text-muted small align-self-center me-1">Presets:</span>
+              <button type="button" class="btn btn-xs btn-chip" onclick="setEditAllowance(5000)">₹5k</button>
+              <button type="button" class="btn btn-xs btn-chip" onclick="setEditAllowance(8000)">₹8k</button>
+              <button type="button" class="btn btn-xs btn-chip" onclick="setEditAllowance(10000)">₹10k</button>
+              <button type="button" class="btn btn-xs btn-chip" onclick="setEditAllowance(15000)">₹15k</button>
+              <button type="button" class="btn btn-xs btn-chip" onclick="setEditAllowance(20000)">₹20k</button>
+            </div>
+          </div>
+
+          <!-- Spending Limit -->
+          <div class="mb-3">
+            <label for="edit-budget-limit" class="form-label fw-bold small text-uppercase letter-spacing-1">
+              Monthly Spending Limit (₹) <span class="text-danger">*</span>
+            </label>
+            <div class="input-group input-group-lg">
+              <span class="input-group-text bg-light border-end-0 fw-bold text-muted">₹</span>
+              <input type="number" class="form-control border-start-0 ps-1" id="edit-budget-limit"
+                     placeholder="e.g. 8000" min="0" step="0.01" required />
+            </div>
+            <div class="d-flex justify-content-between align-items-center mt-2">
+              <button type="button" class="btn btn-xs btn-chip text-primary fw-semibold" onclick="setEdit80Percent()">
+                <i class="bi bi-magic me-1"></i>Set to 80% of Allowance (Recommended)
+              </button>
+            </div>
+          </div>
+
+          <!-- Live Savings Projection -->
+          <div class="savings-preview-box p-3 rounded-3 mb-4 bg-light-subtle border">
+            <div class="d-flex justify-content-between align-items-center">
+              <div>
+                <small class="text-muted d-block">Projected Monthly Savings</small>
+                <span class="fw-bold fs-5 text-success" id="edit-budget-savings-preview">₹0.00</span>
+              </div>
+              <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                <i class="bi bi-shield-check me-1"></i>Safe Buffer
+              </span>
+            </div>
+          </div>
+
+          <!-- Submit Button -->
+          <button type="submit" class="btn btn-primary btn-lg w-100 fw-bold py-3 shadow-sm btn-glow" id="edit-budget-save-btn">
+            <span class="btn-text">Save Changes</span>
+            <span class="spinner-border spinner-border-sm d-none ms-2" id="edit-budget-spinner"></span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Reset Month Modal ────────────────────────────────────────────────── -->
+<div class="modal fade" id="resetMonthModal" tabindex="-1" aria-labelledby="resetMonthModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header border-0 pb-0">
+        <div class="d-flex align-items-center gap-2">
+          <div class="summary-card-icon icon-red p-2" style="width: 40px; height: 40px; border-radius: 10px;">
+            <i class="bi bi-arrow-counterclockwise fs-5 text-danger"></i>
+          </div>
+          <div>
+            <h5 class="modal-title fw-bold text-danger mb-0" id="resetMonthModalLabel">Reset Month</h5>
+            <p class="text-muted small mb-0" id="reset-modal-month-label">for this month</p>
+          </div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="modal-body pt-3">
+        <div class="alert alert-warning py-2 px-3 small mb-3 d-flex align-items-center">
+          <i class="bi bi-exclamation-triangle-fill me-2 fs-5 text-warning flex-shrink-0"></i>
+          <div>This action only resets data for <strong id="reset-warning-month">the selected month</strong>. Other months remain untouched.</div>
+        </div>
+
+        <div id="reset-modal-error" class="alert alert-danger d-none py-2 px-3 small mb-3"></div>
+
+        <form id="reset-month-form">
+          <div class="mb-3">
+            <label class="form-label fw-bold small text-uppercase letter-spacing-1">Select Reset Mode:</label>
+            <div class="d-flex flex-column gap-2">
+              <label class="p-3 border rounded-3 d-flex align-items-start gap-2 cursor-pointer bg-light-subtle">
+                <input class="form-check-input mt-1 flex-shrink-0" type="radio" name="resetType" id="resetTypeAll" value="all" checked>
+                <div>
+                  <div class="fw-bold text-dark">Reset Everything for This Month</div>
+                  <div class="text-muted small">Wipes out this month's budget configuration and deletes all expenses. Returns to initial Step 1 setup.</div>
+                </div>
+              </label>
+
+              <label class="p-3 border rounded-3 d-flex align-items-start gap-2 cursor-pointer bg-light-subtle">
+                <input class="form-check-input mt-1 flex-shrink-0" type="radio" name="resetType" id="resetTypeBudget" value="budget">
+                <div>
+                  <div class="fw-bold text-dark">Reset Budget Only</div>
+                  <div class="text-muted small">Clears allowance and spending limit so you can reconfigure it. All recorded expenses remain safe.</div>
+                </div>
+              </label>
+
+              <label class="p-3 border rounded-3 d-flex align-items-start gap-2 cursor-pointer bg-light-subtle">
+                <input class="form-check-input mt-1 flex-shrink-0" type="radio" name="resetType" id="resetTypeExpenses" value="expenses">
+                <div>
+                  <div class="fw-bold text-dark">Reset Expenses Only</div>
+                  <div class="text-muted small">Deletes all expense transactions for this month. Retains your configured monthly budget.</div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Current Month Summary Preview -->
+          <div class="p-3 bg-light rounded-3 mb-4 border">
+            <div class="small fw-semibold text-muted mb-1">Active data in <span id="reset-preview-month">this month</span>:</div>
+            <div class="d-flex justify-content-between small">
+              <span>Allowance: <strong id="reset-preview-allowance">₹0.00</strong></span>
+              <span>Total Spent: <strong id="reset-preview-spent" class="text-danger">₹0.00</strong></span>
+            </div>
+          </div>
+
+          <div class="d-flex gap-2 justify-content-end">
+            <button type="button" class="btn btn-light border fw-semibold px-3" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-danger fw-bold px-4 shadow-sm" id="reset-confirm-btn">
+              <i class="bi bi-trash3-fill me-1"></i>
+              <span class="btn-text">Confirm Reset</span>
+              <span class="spinner-border spinner-border-sm d-none ms-1" id="reset-spinner"></span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}
