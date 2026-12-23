@@ -1,43 +1,120 @@
 """
 database/db.py
 --------------
-Handles everything related to SQLite for SpendSense.
+Handles database connectivity and initialization for SpendSense.
 
-Key responsibilities
---------------------
-1. Provide a helper that returns an open database connection that is
-   tied to the current Flask application context (so the same connection is
-   reused within one HTTP request and automatically closed when the request
-   ends).
-2. Expose an `init_db()` function that creates the tables defined in
-   schema.sql if they do not already exist.  Running it multiple times is
-   safe; it never drops or truncates existing data.
-3. Accept an optional `db_path` argument so tests can point the app at a
-   throwaway database instead of the real one.
+Supports two backends transparently behind the same `get_db()` interface:
+  1. PostgreSQL (when `DATABASE_URL` / `POSTGRES_URL` is configured) — required
+     for persistent cloud storage on serverless/ephemeral hosts like Vercel or Render.
+  2. SQLite (default when no `DATABASE_URL` is set, and in unit tests).
 """
 
-import sqlite3
 import os
+import re
+import sqlite3
 import click
 from flask import g, current_app
+
+_INSERT_EXPENSES_RE = re.compile(
+    r"^\s*INSERT\s+INTO\s+expenses\b", re.IGNORECASE
+)
+
+
+def _translate_placeholders(sql):
+    """Replace SQLite `?` placeholders with PostgreSQL `%s` outside single-quoted literals."""
+    out = []
+    in_quote = False
+    i = 0
+    while i < len(sql):
+        ch = sql[i]
+        if ch == "'":
+            out.append(ch)
+            # Handle escaped single quotes '' inside SQL string literals.
+            if in_quote and i + 1 < len(sql) and sql[i + 1] == "'":
+                out.append("'")
+                i += 2
+                continue
+            in_quote = not in_quote
+        elif ch == "?" and not in_quote:
+            out.append("%s")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+class _PostgresCursorWrapper:
+    """Expose a sqlite3.Cursor-compatible interface over a psycopg cursor."""
+
+    def __init__(self, cursor, lastrowid=None):
+        self._cursor = cursor
+        self.lastrowid = lastrowid
+        self.rowcount = cursor.rowcount
+
+    def fetchone(self):
+        return self._cursor.fetchone()
+
+    def fetchall(self):
+        return self._cursor.fetchall()
+
+
+class _PostgresConnectionWrapper:
+    """Wrap a psycopg connection so existing SQLite-style callers work unchanged."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, sql, params=()):
+        pg_sql = _translate_placeholders(sql).strip()
+        is_insert_expenses = bool(_INSERT_EXPENSES_RE.match(pg_sql))
+        if is_insert_expenses and "returning" not in pg_sql.lower():
+            pg_sql = pg_sql.rstrip(";") + " RETURNING id"
+
+        cur = self._conn.cursor()
+        cur.execute(pg_sql, tuple(params) if params is not None else ())
+        lastrowid = None
+        if is_insert_expenses:
+            row = cur.fetchone()
+            if row is not None:
+                lastrowid = row["id"]
+        return _PostgresCursorWrapper(cur, lastrowid=lastrowid)
+
+    def executescript(self, sql):
+        with self._conn.cursor() as cur:
+            cur.execute(sql)
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
 
 
 def get_db():
     """
-    Return the SQLite connection for the current application context.
+    Return the database connection for the current application context.
 
-    Flask's `g` object lives for exactly one request.  We store the
-    connection on `g` so that we open at most one connection per request
-    and close it automatically via `close_db` (registered in `init_app`).
+    The connection is stored on Flask's `g` object so one connection is reused
+    within a single HTTP request and automatically closed on teardown.
     """
     if "db" not in g:
-        g.db = sqlite3.connect(
-            current_app.config["DATABASE"],
-            detect_types=sqlite3.PARSE_DECLTYPES,
-        )
-        # Return rows as dict-like objects so columns can be accessed by name
-        # (e.g. row["amount_paise"]) rather than by position index.
-        g.db.row_factory = sqlite3.Row
+        db_url = current_app.config.get("DATABASE_URL")
+        if db_url:
+            import psycopg
+            from psycopg.rows import dict_row
+
+            conn = psycopg.connect(db_url, row_factory=dict_row)
+            g.db = _PostgresConnectionWrapper(conn)
+        else:
+            g.db = sqlite3.connect(
+                current_app.config["DATABASE"],
+                detect_types=sqlite3.PARSE_DECLTYPES,
+            )
+            # Return rows as dict-like objects so columns can be accessed by name.
+            g.db.row_factory = sqlite3.Row
 
     return g.db
 
@@ -46,37 +123,35 @@ def close_db(error=None):
     """Pop the database connection from `g` and close it."""
     db = g.pop("db", None)
     if db is not None:
+        if error is not None:
+            try:
+                db.rollback()
+            except Exception:
+                pass
         db.close()
 
 
 def init_db():
     """
-    Execute schema.sql against the current database.
+    Execute the appropriate schema script against the current database.
 
-    schema.sql uses CREATE TABLE IF NOT EXISTS, so calling this function on
-    an existing database with data is completely safe.
+    Both schema scripts use CREATE TABLE IF NOT EXISTS, so calling this on an
+    existing database with data is completely safe.
     """
     db = get_db()
-
-    # Resolve the path to schema.sql relative to this file, not the CWD.
-    schema_path = os.path.join(os.path.dirname(__file__), "schema.sql")
+    schema_file = "schema_pg.sql" if current_app.config.get("DATABASE_URL") else "schema.sql"
+    schema_path = os.path.join(os.path.dirname(__file__), schema_file)
     with open(schema_path, "r", encoding="utf-8") as f:
         db.executescript(f.read())
-
     db.commit()
 
 
 def init_app(app):
     """
     Register database helpers with a Flask application instance.
-
-    Call this from app.py after creating the Flask app.  It:
-    - Ensures the data directory exists before any request is served.
-    - Registers `close_db` as a teardown function (runs after every request).
-    - Adds a `flask init-db` CLI command for convenience.
     """
-    # Make sure the directory that will hold the .db file exists.
-    os.makedirs(os.path.dirname(app.config["DATABASE"]), exist_ok=True)
+    if not app.config.get("DATABASE_URL") and os.path.dirname(app.config["DATABASE"]):
+        os.makedirs(os.path.dirname(app.config["DATABASE"]), exist_ok=True)
 
     app.teardown_appcontext(close_db)
 

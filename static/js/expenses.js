@@ -75,7 +75,7 @@ function getActiveMonth() {
       return saved;
     }
   } catch {}
-  return new Date().toISOString().slice(0, 7);
+  return todayISO().slice(0, 7);
 }
 
 /**
@@ -128,9 +128,20 @@ function formatRupees(amount) {
   });
 }
 
-/** Return today's date as YYYY-MM-DD (for the date-input default). */
+/** Return today's local date as YYYY-MM-DD (for the date-input default). */
 function todayISO() {
-  return new Date().toISOString().split('T')[0];
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** Return today's date if in the active month, otherwise the 1st of that month. */
+function defaultDateForActiveMonth() {
+  const activeMonth = getActiveMonth();
+  const today = todayISO();
+  return today.startsWith(activeMonth) ? today : `${activeMonth}-01`;
 }
 
 /** Escape HTML special characters to prevent XSS when injecting text. */
@@ -186,24 +197,19 @@ const expenseSpinner     = document.getElementById('expense-spinner');
 const expenseModalLabel  = document.getElementById('expenseModalLabel');
 const bsModal            = expenseModal ? new bootstrap.Modal(expenseModal) : null;
 
+let _openingEditModal = false;
+
 function clearExpenseForm() {
   expenseForm.reset();
   expenseIdInput.value = '';
-
-  // Smart date default: use today if viewing current month, or the 1st of the active month
-  const activeMonth = getActiveMonth();
-  const today = todayISO();
-  if (today.startsWith(activeMonth)) {
-    expenseDateInput.value = today;
-  } else {
-    expenseDateInput.value = `${activeMonth}-01`;
-  }
+  expenseDateInput.value = defaultDateForActiveMonth();
 
   expenseError.classList.add('d-none');
   expenseError.textContent = '';
 }
 
 function openAddExpenseModal() {
+  _openingEditModal = false;
   clearExpenseForm();
   expenseModalLabel.textContent = 'Add Expense';
   expenseSubmitBtn.querySelector('.btn-text').textContent = 'Save Expense';
@@ -212,6 +218,7 @@ function openAddExpenseModal() {
 
 function openEditExpenseModal(expense) {
   clearExpenseForm();
+  _openingEditModal = true;
   expenseModalLabel.textContent = 'Edit Expense';
   expenseSubmitBtn.querySelector('.btn-text').textContent = 'Update Expense';
   expenseIdInput.value       = expense.id;
@@ -323,11 +330,19 @@ async function _executeDelete(id) {
   }
 }
 
-// Set default date whenever the modal opens fresh
+// Ensure opening via Bootstrap data-bs-toggle resets stale state and respects activeMonth
 if (expenseModal) {
   expenseModal.addEventListener('show.bs.modal', () => {
-    if (!expenseIdInput.value) {
-      expenseDateInput.value = todayISO();
+    if (_openingEditModal) {
+      _openingEditModal = false;
+      return;
     }
+    clearExpenseForm();
+    expenseModalLabel.textContent = 'Add Expense';
+    expenseSubmitBtn.querySelector('.btn-text').textContent = 'Save Expense';
+  });
+
+  expenseModal.addEventListener('hidden.bs.modal', () => {
+    _openingEditModal = false;
   });
 }

@@ -12,6 +12,23 @@ import os
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # ── Database ──────────────────────────────────────────────────────────────────
+# Optional PostgreSQL connection string for persistent cloud deployments
+# (e.g. Vercel, Render, Neon, Supabase).  When unset, SpendSense uses SQLite.
+def _resolve_database_url():
+    """Return a normalized PostgreSQL URL from environment variables, if set."""
+    url = (
+        os.environ.get("DATABASE_URL")
+        or os.environ.get("POSTGRES_URL")
+        or os.environ.get("POSTGRES_PRISMA_URL")
+        or ""
+    ).strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    return url or None
+
+
+DATABASE_URL = _resolve_database_url()
+
 # The production SQLite file is stored inside a `data/` sub-directory locally,
 # or `/tmp` when deployed on serverless environments like Vercel (where root filesystem is read-only).
 DEFAULT_DATA_DIR = "/tmp" if os.environ.get("VERCEL") == "1" else os.path.join(BASE_DIR, "data")

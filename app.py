@@ -40,6 +40,7 @@ def create_app(config_overrides=None):
         SECRET_KEY          = config.SECRET_KEY,
         DEBUG               = config.DEBUG,
         DATABASE            = config.DATABASE_PATH,
+        DATABASE_URL        = config.DATABASE_URL,
         EXPENSE_CATEGORIES  = config.EXPENSE_CATEGORIES,
         BUDGET_WARNING_THRESHOLD = config.BUDGET_WARNING_THRESHOLD,
         BUDGET_DANGER_THRESHOLD  = config.BUDGET_DANGER_THRESHOLD,
@@ -47,9 +48,14 @@ def create_app(config_overrides=None):
 
     if config_overrides:
         app.config.update(config_overrides)
+        # Tests overriding DATABASE to a temp SQLite path should stay on SQLite
+        # even if DATABASE_URL is defined in the outer environment.
+        if "DATABASE" in config_overrides and "DATABASE_URL" not in config_overrides:
+            app.config["DATABASE_URL"] = None
 
-    # Ensure the data directory exists (needed before first DB access).
-    os.makedirs(os.path.dirname(app.config["DATABASE"]), exist_ok=True)
+    # Ensure the data directory exists when using SQLite.
+    if not app.config.get("DATABASE_URL") and os.path.dirname(app.config["DATABASE"]):
+        os.makedirs(os.path.dirname(app.config["DATABASE"]), exist_ok=True)
 
     # ── Register database helpers ─────────────────────────────────────────────
     db_init_app(app)

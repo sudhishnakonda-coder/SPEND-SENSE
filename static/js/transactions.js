@@ -130,7 +130,9 @@ filterMonth.addEventListener('change', () => {
 filterCategory.addEventListener('change', loadTransactions);
 
 clearFiltersBtn.addEventListener('click', () => {
-  const m = (typeof getActiveMonth === 'function') ? getActiveMonth() : new Date().toISOString().slice(0, 7);
+  const m = (typeof getActiveMonth === 'function')
+    ? getActiveMonth()
+    : ((typeof todayISO === 'function') ? todayISO().slice(0, 7) : new Date().toISOString().slice(0, 7));
   filterMonth.value    = m;
   filterCategory.value = '';
   loadTransactions();

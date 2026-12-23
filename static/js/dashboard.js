@@ -159,6 +159,13 @@ if (gateForm) {
       const data = await res.json();
 
       if (res.ok) {
+        if (typeof setActiveMonth === 'function') {
+          setActiveMonth(currentMonth);
+        }
+        if (typeof broadcastToOtherTabs === 'function') {
+          broadcastToOtherTabs('budgetSaved', data);
+        }
+
         // Trigger celebratory confetti effect
         if (typeof confetti === 'function') {
           confetti({
